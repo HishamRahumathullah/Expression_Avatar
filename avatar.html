@@ -1,0 +1,859 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Avatar</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background: linear-gradient(135deg, #0f0c29 0%, #302b63 50%, #24243e 100%);
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+            color: white;
+        }
+
+        #canvas-container {
+            width: 500px;
+            height: 500px;
+            position: relative;
+            border-radius: 24px;
+            overflow: hidden;
+        }
+
+        #canvas-container canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            border-radius: 24px;
+        }
+
+        .controls {
+            margin-top: 24px;
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            justify-content: center;
+            max-width: 700px;
+        }
+
+        button {
+            padding: 12px 24px;
+            font-size: 14px;
+            font-weight: 700;
+            font-family: 'Inter', sans-serif;
+            border: none;
+            border-radius: 50px;
+            cursor: pointer;
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+            color: white;
+            letter-spacing: 0.5px;
+            text-transform: uppercase;
+        }
+
+        button:hover {
+            transform: translateY(-3px) scale(1.05);
+            box-shadow: 0 8px 25px rgba(0,0,0,0.4);
+        }
+
+        button:active {
+            transform: translateY(0) scale(0.98);
+        }
+
+        .btn-neutral { background: linear-gradient(135deg, #636e72, #b2bec3); }
+        .btn-happy { background: linear-gradient(135deg, #f39c12, #fdcb6e); color: #2d3436; }
+        .btn-angry { background: linear-gradient(135deg, #d63031, #ff7675); }
+        .btn-sad { background: linear-gradient(135deg, #0984e3, #74b9ff); }
+        .btn-surprise { background: linear-gradient(135deg, #6c5ce7, #a29bfe); }
+        .btn-suspicious { background: linear-gradient(135deg, #e17055, #fab1a0); }
+
+        .slider-container {
+            margin-top: 16px;
+            display: flex;
+            align-items: center;
+            gap: 15px;
+            width: 320px;
+            background: rgba(255,255,255,0.08);
+            padding: 12px 20px;
+            border-radius: 50px;
+            backdrop-filter: blur(10px);
+        }
+
+        .slider-container label {
+            font-size: 13px;
+            font-weight: 600;
+            white-space: nowrap;
+        }
+
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 180px;
+            height: 6px;
+            border-radius: 3px;
+            background: rgba(255,255,255,0.2);
+            outline: none;
+        }
+
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            background: #a29bfe;
+            cursor: pointer;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+        }
+
+        .info {
+            margin-top: 14px;
+            font-size: 12px;
+            opacity: 0.5;
+            letter-spacing: 0.5px;
+        }
+
+        .expression-label {
+            position: absolute;
+            top: 16px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 13px;
+            font-weight: 700;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+            color: rgba(255,255,255,0.7);
+            pointer-events: none;
+            z-index: 10;
+            text-shadow: 0 2px 8px rgba(0,0,0,0.5);
+            transition: all 0.4s ease;
+        }
+    </style>
+</head>
+<body>
+    <div id="canvas-container">
+        <div class="expression-label" id="expression-label">NEUTRAL</div>
+    </div>
+
+    <div class="controls">
+        <button class="btn-neutral" onclick="setExpression(0)">Neutral</button>
+        <button class="btn-happy" onclick="setExpression(1)">Happy</button>
+        <button class="btn-angry" onclick="setExpression(2)">Angry</button>
+        <button class="btn-sad" onclick="setExpression(3)">Sad</button>
+        <button class="btn-surprise" onclick="setExpression(4)">Surprised</button>
+        <button class="btn-suspicious" onclick="setExpression(5)">Suspicious</button>
+
+        <div class="slider-container">
+            <label>Intensity: <span id="intensity-val">70</span>%</label>
+            <input type="range" id="intensity" min="30" max="100" value="70" oninput="updateIntensity(this.value)">
+        </div>
+    </div>
+
+    <div class="info">
+        Move mouse to look around • Click avatar for random • Keys 1–6
+    </div>
+
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+            "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+        }
+    }
+    </script>
+    <script type="module">
+        import * as THREE from 'three';
+
+        // ─── GLOBALS ──────────────────────────────────────────
+        let scene, camera, renderer, clock;
+        let headGroup, avatarGroup;
+        let eyeLeftIris, eyeRightIris;
+        let eyeLeftLid, eyeRightLid;
+        let browLeft, browRight;
+        let mouthMesh;
+        let neckMesh, shouldersMesh;
+        let particles = [];
+        let mouseX = 0, mouseY = 0;
+        let targetRotX = 0, targetRotY = 0;
+        let currentExpression = 0;
+        let intensity = 70;
+        let blinkTimer = 0;
+        let nextBlinkTime = 3;
+        let isBlinking = false;
+        let blinkProgress = 0;
+
+        // Expression targets (interpolated)
+        let targetBrowLY = 0, targetBrowRY = 0;
+        let targetBrowLRot = 0, targetBrowRRot = 0;
+        let targetEyeScale = 1;
+        let targetMouthWidth = 0.5, targetMouthHeight = 0.15;
+        let targetMouthCurve = 0.2;  // positive = smile, negative = frown
+        let targetMouthOpen = 0;     // 0 = closed, 1 = fully open (surprise)
+        let ambientColor = new THREE.Color(0.15, 0.12, 0.25);
+        let targetAmbientColor = new THREE.Color(0.15, 0.12, 0.25);
+
+        // Smoothed values
+        let smoothBrowLY = 0, smoothBrowRY = 0;
+        let smoothBrowLRot = 0, smoothBrowRRot = 0;
+        let smoothEyeScale = 1;
+        let smoothMouthWidth = 0.5, smoothMouthHeight = 0.15;
+        let smoothMouthCurve = 0.2;
+        let smoothMouthOpen = 0;
+
+        const expressionNames = ['NEUTRAL', 'HAPPY', 'ANGRY', 'SAD', 'SURPRISED', 'SUSPICIOUS'];
+
+        // Skin material (shared)
+        const skinMat = new THREE.MeshStandardMaterial({
+            color: 0xffdbac,
+            roughness: 0.55,
+            metalness: 0.05,
+        });
+
+        const hairMat = new THREE.MeshStandardMaterial({
+            color: 0x2c1f12,
+            roughness: 0.7,
+            metalness: 0.1,
+        });
+
+        const whiteMat = new THREE.MeshStandardMaterial({
+            color: 0xffffff,
+            roughness: 0.3,
+            metalness: 0.0,
+        });
+
+        const irisMat = new THREE.MeshStandardMaterial({
+            color: 0x3b8ed1,
+            roughness: 0.3,
+            metalness: 0.2,
+            emissive: 0x112244,
+            emissiveIntensity: 0.3,
+        });
+
+        const pupilMat = new THREE.MeshStandardMaterial({
+            color: 0x111111,
+            roughness: 0.2,
+            metalness: 0.1,
+        });
+
+        const browMat = new THREE.MeshStandardMaterial({
+            color: 0x2c1f12,
+            roughness: 0.6,
+            metalness: 0.05,
+        });
+
+        const lipMat = new THREE.MeshStandardMaterial({
+            color: 0xcc5544,
+            roughness: 0.4,
+            metalness: 0.05,
+        });
+
+        const shirtMat = new THREE.MeshStandardMaterial({
+            color: 0x2c3e50,
+            roughness: 0.6,
+            metalness: 0.15,
+        });
+
+        // ─── INIT ─────────────────────────────────────────────
+        function init() {
+            const container = document.getElementById('canvas-container');
+            const w = 500, h = 500;
+
+            scene = new THREE.Scene();
+            scene.fog = new THREE.FogExp2(0x1a1a2e, 0.015);
+
+            camera = new THREE.PerspectiveCamera(35, w / h, 0.1, 100);
+            camera.position.set(0, 0.6, 5.5);
+            camera.lookAt(0, 0.3, 0);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+            renderer.setSize(w, h);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.1;
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            container.appendChild(renderer.domElement);
+
+            clock = new THREE.Clock();
+
+            setupLights();
+            buildAvatar();
+            setupEvents(container);
+
+            animate();
+        }
+
+        // ─── LIGHTS ───────────────────────────────────────────
+        function setupLights() {
+            const ambient = new THREE.AmbientLight(0x8888cc, 0.6);
+            scene.add(ambient);
+
+            const keyLight = new THREE.DirectionalLight(0xffeedd, 1.8);
+            keyLight.position.set(3, 5, 4);
+            keyLight.castShadow = true;
+            keyLight.shadow.mapSize.set(1024, 1024);
+            keyLight.shadow.camera.near = 1;
+            keyLight.shadow.camera.far = 20;
+            scene.add(keyLight);
+
+            const fillLight = new THREE.DirectionalLight(0x6688cc, 0.5);
+            fillLight.position.set(-3, 2, 2);
+            scene.add(fillLight);
+
+            const rimLight = new THREE.DirectionalLight(0xaabbff, 0.7);
+            rimLight.position.set(0, 3, -3);
+            scene.add(rimLight);
+
+            // Point light for glow effect
+            const glowLight = new THREE.PointLight(0x667eea, 0.8, 10);
+            glowLight.position.set(0, -1, 3);
+            scene.add(glowLight);
+        }
+
+        // ─── BUILD AVATAR ─────────────────────────────────────
+        function buildAvatar() {
+            avatarGroup = new THREE.Group();
+            scene.add(avatarGroup);
+
+            // ── Shoulders ──
+            const shouldersGeo = new THREE.SphereGeometry(1.0, 32, 24, 0, Math.PI * 2, 0, Math.PI * 0.55);
+            shouldersMesh = new THREE.Mesh(shouldersGeo, shirtMat);
+            shouldersMesh.position.set(0, -1.5, 0);
+            shouldersMesh.scale.set(1.3, 0.8, 0.85);
+            shouldersMesh.castShadow = true;
+            avatarGroup.add(shouldersMesh);
+
+            // ── Neck ──
+            const neckGeo = new THREE.CylinderGeometry(0.28, 0.32, 0.55, 24);
+            neckMesh = new THREE.Mesh(neckGeo, skinMat);
+            neckMesh.position.set(0, -0.85, 0);
+            neckMesh.castShadow = true;
+            avatarGroup.add(neckMesh);
+
+            // ── Head Group ──
+            headGroup = new THREE.Group();
+            headGroup.position.set(0, 0.2, 0);
+            avatarGroup.add(headGroup);
+
+            // Head sphere (slightly oval)
+            const headGeo = new THREE.SphereGeometry(0.88, 48, 48);
+            const headMesh = new THREE.Mesh(headGeo, skinMat);
+            headMesh.scale.set(1, 1.12, 0.95);
+            headMesh.castShadow = true;
+            headMesh.receiveShadow = true;
+            headGroup.add(headMesh);
+
+            // ── Hair ──
+            buildHair();
+
+            // ── Ears ──
+            buildEars();
+
+            // ── Eyes ──
+            buildEyes();
+
+            // ── Eyebrows ──
+            buildBrows();
+
+            // ── Nose ──
+            buildNose();
+
+            // ── Mouth ──
+            buildMouth();
+        }
+
+        function buildHair() {
+            // Main hair volume
+            const hairTopGeo = new THREE.SphereGeometry(0.92, 32, 32);
+            const hairTop = new THREE.Mesh(hairTopGeo, hairMat);
+            hairTop.scale.set(1.04, 0.65, 1.0);
+            hairTop.position.set(0, 0.55, -0.05);
+            hairTop.castShadow = true;
+            headGroup.add(hairTop);
+
+            // Hair sides
+            const hairSideGeo = new THREE.SphereGeometry(0.5, 24, 24);
+
+            const hairLeft = new THREE.Mesh(hairSideGeo, hairMat);
+            hairLeft.position.set(-0.72, 0.25, -0.15);
+            hairLeft.scale.set(0.55, 0.85, 0.75);
+            headGroup.add(hairLeft);
+
+            const hairRight = new THREE.Mesh(hairSideGeo, hairMat);
+            hairRight.position.set(0.72, 0.25, -0.15);
+            hairRight.scale.set(0.55, 0.85, 0.75);
+            headGroup.add(hairRight);
+
+            // Hair fringe / bangs
+            const fringeGeo = new THREE.SphereGeometry(0.95, 32, 16, 0, Math.PI * 2, 0, Math.PI * 0.3);
+            const fringe = new THREE.Mesh(fringeGeo, hairMat);
+            fringe.position.set(0, 0.6, 0.15);
+            fringe.scale.set(1.02, 0.5, 0.9);
+            headGroup.add(fringe);
+
+            // Back hair
+            const backHairGeo = new THREE.SphereGeometry(0.88, 32, 32);
+            const backHair = new THREE.Mesh(backHairGeo, hairMat);
+            backHair.position.set(0, 0.1, -0.45);
+            backHair.scale.set(1.0, 0.9, 0.6);
+            headGroup.add(backHair);
+        }
+
+        function buildEars() {
+            const earGeo = new THREE.SphereGeometry(0.18, 24, 24);
+
+            const earInnerMat = new THREE.MeshStandardMaterial({
+                color: 0xeebb99,
+                roughness: 0.5,
+                metalness: 0.0,
+            });
+
+            // Left ear
+            const earL = new THREE.Mesh(earGeo, skinMat);
+            earL.position.set(-0.85, 0.05, 0.0);
+            earL.scale.set(0.5, 1.0, 0.8);
+            earL.castShadow = true;
+            headGroup.add(earL);
+
+            const earInnerL = new THREE.Mesh(earGeo, earInnerMat);
+            earInnerL.position.set(-0.82, 0.05, 0.05);
+            earInnerL.scale.set(0.3, 0.7, 0.6);
+            headGroup.add(earInnerL);
+
+            // Right ear
+            const earR = new THREE.Mesh(earGeo, skinMat);
+            earR.position.set(0.85, 0.05, 0.0);
+            earR.scale.set(0.5, 1.0, 0.8);
+            earR.castShadow = true;
+            headGroup.add(earR);
+
+            const earInnerR = new THREE.Mesh(earGeo, earInnerMat);
+            earInnerR.position.set(0.82, 0.05, 0.05);
+            earInnerR.scale.set(0.3, 0.7, 0.6);
+            headGroup.add(earInnerR);
+        }
+
+        function buildEyes() {
+            const eyeWhiteGeo = new THREE.SphereGeometry(0.2, 32, 32);
+            const irisGeo = new THREE.SphereGeometry(0.11, 32, 32);
+            const pupilGeo = new THREE.SphereGeometry(0.055, 24, 24);
+            const highlightGeo = new THREE.SphereGeometry(0.025, 16, 16);
+
+            const highlightMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+
+            // Left eye
+            const eyeWhiteL = new THREE.Mesh(eyeWhiteGeo, whiteMat);
+            eyeWhiteL.position.set(-0.3, 0.12, 0.72);
+            eyeWhiteL.scale.set(1, 1.05, 0.7);
+            headGroup.add(eyeWhiteL);
+
+            eyeLeftIris = new THREE.Group();
+            eyeLeftIris.position.copy(eyeWhiteL.position);
+            eyeLeftIris.position.z += 0.08;
+            headGroup.add(eyeLeftIris);
+
+            const irisL = new THREE.Mesh(irisGeo, irisMat);
+            irisL.scale.set(1, 1, 0.6);
+            eyeLeftIris.add(irisL);
+
+            const pupilL = new THREE.Mesh(pupilGeo, pupilMat);
+            pupilL.position.z = 0.05;
+            eyeLeftIris.add(pupilL);
+
+            const hlL = new THREE.Mesh(highlightGeo, highlightMat);
+            hlL.position.set(-0.03, 0.04, 0.08);
+            eyeLeftIris.add(hlL);
+
+            // Left eyelid
+            const lidGeo = new THREE.SphereGeometry(0.22, 32, 16, 0, Math.PI * 2, 0, Math.PI * 0.5);
+            eyeLeftLid = new THREE.Mesh(lidGeo, skinMat);
+            eyeLeftLid.position.copy(eyeWhiteL.position);
+            eyeLeftLid.position.z += 0.02;
+            eyeLeftLid.scale.set(1.05, 1.1, 0.75);
+            eyeLeftLid.rotation.x = -Math.PI * 0.5; // fully open
+            headGroup.add(eyeLeftLid);
+
+            // Right eye
+            const eyeWhiteR = new THREE.Mesh(eyeWhiteGeo, whiteMat);
+            eyeWhiteR.position.set(0.3, 0.12, 0.72);
+            eyeWhiteR.scale.set(1, 1.05, 0.7);
+            headGroup.add(eyeWhiteR);
+
+            eyeRightIris = new THREE.Group();
+            eyeRightIris.position.copy(eyeWhiteR.position);
+            eyeRightIris.position.z += 0.08;
+            headGroup.add(eyeRightIris);
+
+            const irisR = new THREE.Mesh(irisGeo, irisMat);
+            irisR.scale.set(1, 1, 0.6);
+            eyeRightIris.add(irisR);
+
+            const pupilR = new THREE.Mesh(pupilGeo, pupilMat);
+            pupilR.position.z = 0.05;
+            eyeRightIris.add(pupilR);
+
+            const hlR = new THREE.Mesh(highlightGeo, highlightMat);
+            hlR.position.set(-0.03, 0.04, 0.08);
+            eyeRightIris.add(hlR);
+
+            // Right eyelid
+            eyeRightLid = new THREE.Mesh(lidGeo, skinMat);
+            eyeRightLid.position.copy(eyeWhiteR.position);
+            eyeRightLid.position.z += 0.02;
+            eyeRightLid.scale.set(1.05, 1.1, 0.75);
+            eyeRightLid.rotation.x = -Math.PI * 0.5;
+            headGroup.add(eyeRightLid);
+        }
+
+        function buildBrows() {
+            const browGeo = new THREE.CapsuleGeometry(0.04, 0.22, 8, 16);
+
+            browLeft = new THREE.Mesh(browGeo, browMat);
+            browLeft.position.set(-0.3, 0.38, 0.7);
+            browLeft.rotation.z = Math.PI * 0.5;
+            browLeft.castShadow = true;
+            headGroup.add(browLeft);
+
+            browRight = new THREE.Mesh(browGeo, browMat);
+            browRight.position.set(0.3, 0.38, 0.7);
+            browRight.rotation.z = Math.PI * 0.5;
+            browRight.castShadow = true;
+            headGroup.add(browRight);
+        }
+
+        function buildNose() {
+            // Nose bridge
+            const noseGeo = new THREE.SphereGeometry(0.08, 24, 24);
+            const nose = new THREE.Mesh(noseGeo, skinMat);
+            nose.position.set(0, -0.05, 0.85);
+            nose.scale.set(0.8, 1.5, 0.7);
+            headGroup.add(nose);
+
+            // Nose tip
+            const noseTipGeo = new THREE.SphereGeometry(0.07, 24, 24);
+            const noseTip = new THREE.Mesh(noseTipGeo, skinMat);
+            noseTip.position.set(0, -0.13, 0.88);
+            noseTip.scale.set(1.2, 0.8, 0.8);
+            headGroup.add(noseTip);
+
+            // Nostrils
+            const nostrilMat = new THREE.MeshStandardMaterial({
+                color: 0xcc9966,
+                roughness: 0.5,
+            });
+            const nostrilGeo = new THREE.SphereGeometry(0.03, 16, 16);
+
+            const nostrilL = new THREE.Mesh(nostrilGeo, nostrilMat);
+            nostrilL.position.set(-0.055, -0.16, 0.87);
+            headGroup.add(nostrilL);
+
+            const nostrilR = new THREE.Mesh(nostrilGeo, nostrilMat);
+            nostrilR.position.set(0.055, -0.16, 0.87);
+            headGroup.add(nostrilR);
+        }
+
+        function buildMouth() {
+            // We'll build the mouth as a group of meshes
+            // Upper lip
+            const lipGeo = new THREE.TorusGeometry(0.15, 0.035, 16, 32, Math.PI);
+            mouthMesh = new THREE.Group();
+            mouthMesh.position.set(0, -0.35, 0.75);
+            headGroup.add(mouthMesh);
+
+            // Upper lip line
+            const upperLip = new THREE.Mesh(lipGeo, lipMat);
+            upperLip.rotation.z = Math.PI;
+            upperLip.scale.set(1, 0.6, 1);
+            upperLip.position.y = 0.01;
+            mouthMesh.add(upperLip);
+
+            // Lower lip (the curve)
+            const lowerLip = new THREE.Mesh(lipGeo, lipMat);
+            lowerLip.scale.set(1, 0.8, 1);
+            lowerLip.position.y = -0.01;
+            mouthMesh.add(lowerLip);
+
+            // Mouth interior
+            const mouthInteriorGeo = new THREE.SphereGeometry(0.12, 24, 24);
+            const mouthInteriorMat = new THREE.MeshStandardMaterial({
+                color: 0x440000,
+                roughness: 0.8,
+                metalness: 0.0,
+            });
+            const mouthInterior = new THREE.Mesh(mouthInteriorGeo, mouthInteriorMat);
+            mouthInterior.scale.set(1.1, 0.3, 0.5);
+            mouthInterior.position.z = -0.02;
+            mouthMesh.add(mouthInterior);
+
+            // Teeth (visible on smile / surprise)
+            const teethGeo = new THREE.BoxGeometry(0.18, 0.04, 0.04);
+            const teethMat = new THREE.MeshStandardMaterial({
+                color: 0xffffff,
+                roughness: 0.3,
+            });
+            const teeth = new THREE.Mesh(teethGeo, teethMat);
+            teeth.position.set(0, 0.03, 0.02);
+            teeth.name = 'teeth';
+            mouthMesh.add(teeth);
+        }
+
+        // ─── EXPRESSIONS ──────────────────────────────────────
+        const expressions = [
+            // 0 Neutral
+            {
+                browLY: 0, browRY: 0, browLRot: 0, browRRot: 0,
+                eyeScale: 1,
+                mouthWidth: 1, mouthHeight: 0.3, mouthCurve: 0.15, mouthOpen: 0.1,
+                ambient: new THREE.Color(0.15, 0.12, 0.25),
+            },
+            // 1 Happy
+            {
+                browLY: 0.05, browRY: 0.05, browLRot: 0.15, browRRot: -0.15,
+                eyeScale: 0.85,
+                mouthWidth: 1.4, mouthHeight: 0.5, mouthCurve: 0.6, mouthOpen: 0.35,
+                ambient: new THREE.Color(0.25, 0.22, 0.08),
+            },
+            // 2 Angry
+            {
+                browLY: -0.06, browRY: -0.06, browLRot: -0.4, browRRot: 0.4,
+                eyeScale: 0.7,
+                mouthWidth: 1.1, mouthHeight: 0.2, mouthCurve: -0.3, mouthOpen: 0.15,
+                ambient: new THREE.Color(0.25, 0.08, 0.08),
+            },
+            // 3 Sad
+            {
+                browLY: 0.03, browRY: 0.03, browLRot: 0.3, browRRot: -0.3,
+                eyeScale: 0.9,
+                mouthWidth: 0.8, mouthHeight: 0.3, mouthCurve: -0.4, mouthOpen: 0.1,
+                ambient: new THREE.Color(0.08, 0.12, 0.25),
+            },
+            // 4 Surprised
+            {
+                browLY: 0.12, browRY: 0.12, browLRot: 0, browRRot: 0,
+                eyeScale: 1.4,
+                mouthWidth: 0.7, mouthHeight: 0.8, mouthCurve: 0, mouthOpen: 0.9,
+                ambient: new THREE.Color(0.15, 0.1, 0.28),
+            },
+            // 5 Suspicious
+            {
+                browLY: -0.02, browRY: 0.06, browLRot: -0.2, browRRot: 0.35,
+                eyeScale: 0.8,
+                mouthWidth: 0.9, mouthHeight: 0.2, mouthCurve: -0.1, mouthOpen: 0.05,
+                ambient: new THREE.Color(0.22, 0.15, 0.08),
+            },
+        ];
+
+        function setExpressionTargets(idx) {
+            const exp = expressions[idx];
+            const factor = intensity / 100;
+
+            targetBrowLY = exp.browLY * factor;
+            targetBrowRY = exp.browRY * factor;
+            targetBrowLRot = exp.browLRot * factor;
+            targetBrowRRot = exp.browRRot * factor;
+            targetEyeScale = THREE.MathUtils.lerp(1, exp.eyeScale, factor);
+            targetMouthWidth = exp.mouthWidth;
+            targetMouthHeight = exp.mouthHeight * factor;
+            targetMouthCurve = exp.mouthCurve * factor;
+            targetMouthOpen = exp.mouthOpen * factor;
+            targetAmbientColor.copy(exp.ambient);
+            currentExpression = idx;
+
+            document.getElementById('expression-label').textContent = expressionNames[idx];
+        }
+
+        window.setExpression = function(n) {
+            setExpressionTargets(n);
+
+            // Particle effects
+            if (n === 4) spawnParticles('!', 0xaa88ff, 5);
+            if (n === 1) spawnParticles('✨', 0xffdd44, 4);
+            if (n === 3) spawnParticles('💧', 0x4488ff, 3);
+            if (n === 2) spawnParticles('💢', 0xff4444, 4);
+        };
+
+        window.updateIntensity = function(val) {
+            intensity = parseInt(val);
+            document.getElementById('intensity-val').textContent = intensity;
+            setExpressionTargets(currentExpression);
+        };
+
+        // ─── PARTICLES ────────────────────────────────────────
+        function spawnParticles(text, color, count) {
+            // We'll use CSS-based particles overlaid on the canvas
+            const container = document.getElementById('canvas-container');
+            for (let i = 0; i < count; i++) {
+                setTimeout(() => {
+                    const p = document.createElement('div');
+                    p.textContent = text;
+                    p.style.cssText = `
+                        position: absolute;
+                        font-size: 28px;
+                        pointer-events: none;
+                        z-index: 20;
+                        left: ${200 + Math.random() * 100}px;
+                        top: ${150 + Math.random() * 80}px;
+                        animation: particlePop 1.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+                    `;
+                    container.appendChild(p);
+                    setTimeout(() => p.remove(), 1500);
+                }, i * 100);
+            }
+        }
+
+        // Add particle animation
+        const style = document.createElement('style');
+        style.textContent = `
+            @keyframes particlePop {
+                0% { transform: translateY(0) scale(0.5) rotate(0deg); opacity: 1; }
+                60% { opacity: 1; }
+                100% { transform: translateY(-140px) scale(1.2) rotate(${Math.random() > 0.5 ? '' : '-'}25deg); opacity: 0; }
+            }
+        `;
+        document.head.appendChild(style);
+
+        // ─── EVENTS ───────────────────────────────────────────
+        function setupEvents(container) {
+            container.addEventListener('mousemove', (e) => {
+                const rect = container.getBoundingClientRect();
+                mouseX = ((e.clientX - rect.left) / rect.width - 0.5) * 2;
+                mouseY = ((e.clientY - rect.top) / rect.height - 0.5) * 2;
+            });
+
+            container.addEventListener('click', () => {
+                let next = Math.floor(Math.random() * 6);
+                while (next === currentExpression) next = Math.floor(Math.random() * 6);
+                setExpression(next);
+            });
+
+            container.addEventListener('touchmove', (e) => {
+                if (e.touches.length > 0) {
+                    const rect = container.getBoundingClientRect();
+                    mouseX = ((e.touches[0].clientX - rect.left) / rect.width - 0.5) * 2;
+                    mouseY = ((e.touches[0].clientY - rect.top) / rect.height - 0.5) * 2;
+                }
+            });
+
+            document.addEventListener('keydown', (e) => {
+                if (e.key >= '1' && e.key <= '6') {
+                    setExpression(parseInt(e.key) - 1);
+                }
+            });
+        }
+
+        // ─── ANIMATION LOOP ──────────────────────────────────
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.1);
+            const t = clock.elapsedTime;
+
+            // Smooth lerp factor
+            const lerpSpeed = 5 * dt;
+
+            // ── Head rotation (mouse tracking) ──
+            targetRotY = mouseX * 0.4;
+            targetRotX = mouseY * -0.25;
+
+            headGroup.rotation.y = THREE.MathUtils.lerp(headGroup.rotation.y, targetRotY, lerpSpeed * 2);
+            headGroup.rotation.x = THREE.MathUtils.lerp(headGroup.rotation.x, targetRotX, lerpSpeed * 2);
+
+            // Subtle idle animation
+            headGroup.rotation.z = Math.sin(t * 0.5) * 0.02;
+            avatarGroup.position.y = Math.sin(t * 0.8) * 0.03;
+
+            // ── Eye tracking ──
+            const eyeFollowX = mouseX * 0.06;
+            const eyeFollowY = mouseY * -0.04;
+            eyeLeftIris.position.x = -0.3 + eyeFollowX;
+            eyeLeftIris.position.y = 0.12 + eyeFollowY;
+            eyeRightIris.position.x = 0.3 + eyeFollowX;
+            eyeRightIris.position.y = 0.12 + eyeFollowY;
+
+            // ── Eye scale (expression) ──
+            smoothEyeScale = THREE.MathUtils.lerp(smoothEyeScale, targetEyeScale, lerpSpeed);
+            eyeLeftIris.scale.setScalar(smoothEyeScale);
+            eyeRightIris.scale.setScalar(smoothEyeScale);
+
+            // ── Blink ──
+            blinkTimer += dt;
+            if (blinkTimer > nextBlinkTime && !isBlinking) {
+                isBlinking = true;
+                blinkProgress = 0;
+            }
+            if (isBlinking) {
+                blinkProgress += dt * 8;
+                let lidAngle;
+                if (blinkProgress < 1) {
+                    // Closing
+                    lidAngle = THREE.MathUtils.lerp(-Math.PI * 0.5, 0, blinkProgress);
+                } else if (blinkProgress < 2) {
+                    // Opening
+                    lidAngle = THREE.MathUtils.lerp(0, -Math.PI * 0.5, blinkProgress - 1);
+                } else {
+                    lidAngle = -Math.PI * 0.5;
+                    isBlinking = false;
+                    blinkTimer = 0;
+                    nextBlinkTime = 2 + Math.random() * 4;
+                }
+                eyeLeftLid.rotation.x = lidAngle;
+                eyeRightLid.rotation.x = lidAngle;
+            }
+
+            // ── Brows ──
+            smoothBrowLY = THREE.MathUtils.lerp(smoothBrowLY, targetBrowLY, lerpSpeed);
+            smoothBrowRY = THREE.MathUtils.lerp(smoothBrowRY, targetBrowRY, lerpSpeed);
+            smoothBrowLRot = THREE.MathUtils.lerp(smoothBrowLRot, targetBrowLRot, lerpSpeed);
+            smoothBrowRRot = THREE.MathUtils.lerp(smoothBrowRRot, targetBrowRRot, lerpSpeed);
+
+            browLeft.position.y = 0.38 + smoothBrowLY;
+            browRight.position.y = 0.38 + smoothBrowRY;
+            browLeft.rotation.z = Math.PI * 0.5 + smoothBrowLRot;
+            browRight.rotation.z = Math.PI * 0.5 + smoothBrowRRot;
+
+            // ── Mouth ──
+            smoothMouthWidth = THREE.MathUtils.lerp(smoothMouthWidth, targetMouthWidth, lerpSpeed);
+            smoothMouthHeight = THREE.MathUtils.lerp(smoothMouthHeight, targetMouthHeight, lerpSpeed);
+            smoothMouthCurve = THREE.MathUtils.lerp(smoothMouthCurve, targetMouthCurve, lerpSpeed);
+            smoothMouthOpen = THREE.MathUtils.lerp(smoothMouthOpen, targetMouthOpen, lerpSpeed);
+
+            mouthMesh.scale.set(smoothMouthWidth, smoothMouthHeight + smoothMouthOpen * 2, 1);
+            mouthMesh.position.y = -0.35 - smoothMouthCurve * 0.05;
+
+            // Rotate mouth for smile/frown
+            mouthMesh.rotation.x = smoothMouthCurve * 0.3;
+
+            // Show teeth when mouth open
+            const teethMesh = mouthMesh.getObjectByName('teeth');
+            if (teethMesh) {
+                teethMesh.visible = smoothMouthOpen > 0.2;
+                teethMesh.scale.x = smoothMouthWidth * 0.8;
+            }
+
+            // ── Ambient color ──
+            ambientColor.lerp(targetAmbientColor, lerpSpeed * 0.5);
+            renderer.setClearColor(ambientColor, 0);
+
+            renderer.render(scene, camera);
+        }
+
+        // ─── START ────────────────────────────────────────────
+        init();
+        setExpression(0);
+
+        console.log('%c3D Avatar Ready! 🎭', 'color:#a29bfe; font-size:16px; font-weight:bold');
+    </script>
+</body>
+</html>
